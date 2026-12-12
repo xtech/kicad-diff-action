@@ -46,6 +46,34 @@ Artifacts contain design data. Choose the visibility of the consuming repository
 and access to its workflow runs accordingly. Rendering uses temporary Git snapshots
 and runs in a KiCad 10 container with networking disabled.
 
+## Render local changes
+
+Copy only [run-kibot-diff.sh](run-kibot-diff.sh) into the board repository.
+On Linux with Bash, Git, tar, rsync and Docker, run it from the repository root.
+
+```bash
+bash run-kibot-diff.sh         # Compare with local main
+bash run-kibot-diff.sh HEAD    # Review uncommitted changes
+```
+
+Open `local-diff/pcb-diff.html`. The plots and BOM files are in the same directory.
+The comparison includes staged, unstaged and non-ignored untracked files. Pass
+any local Git revision as the base. If `main` is missing, the default falls
+back to `origin/HEAD`, then `HEAD`.
+
+The script looks for a PCB and schematic with the same path, preferring a
+unique match with a `.kicad_pro` file. To select a board, set `KICAD_BOARD`
+in your shell. For a custom BOM, set `BOM_CONFIG` and `BOM_FILE` to the
+workflow's `bom-config` and `bom-file` values.
+
+```bash
+KICAD_BOARD=hardware/controller bash run-kibot-diff.sh origin/main
+```
+
+Each run fetches a pinned revision of this action from GitHub. For offline use,
+set `KICAD_DIFF_ACTION_REPO` to a local clone containing that revision and
+have the Docker image `ghcr.io/inti-cmnb/kicad10_auto_full:latest` available.
+
 ## Bill of materials
 
 By default, KiCad exports designators, values, footprints and DNP status.

@@ -10,5 +10,6 @@
 !/kibot-diff.sh
 !/normalize-bom.py
 !/render-diff.py
+!/run-kibot-diff.sh
 !/run.sh
 !/vector-diff.py
