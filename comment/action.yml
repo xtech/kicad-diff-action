@@ -1,0 +1,23 @@
+name: Comment on a KiCad diff
+description: Link a completed pull request run's KiCad artifacts and summarize BOM changes in a single PR comment.
+
+runs:
+  using: composite
+  steps:
+    - name: Download the diff from the pull request run
+      id: download
+      uses: actions/download-artifact@v4
+      with:
+        name: kibot-diffs
+        path: ${{ runner.temp }}/kibot-diffs
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ github.token }}
+
+    - name: Update the PR comment
+      uses: actions/github-script@v7
+      env:
+        COMMENT_ACTION_PATH: ${{ github.action_path }}
+        DIFF_DIR: ${{ steps.download.outputs.download-path }}
+      with:
+        script: |
+          await require(`${process.env.COMMENT_ACTION_PATH}/publish-diff.cjs`)({github, context, core})

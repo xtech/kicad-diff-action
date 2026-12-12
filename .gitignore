@@ -1,0 +1,14 @@
+# Only track action source and documentation. List new source files explicitly.
+*
+!/.gitignore
+!/README.md
+!/action.yml
+!/comment/
+!/comment/action.yml
+!/comment/publish-diff.cjs
+!/diff-gallery.html
+!/kibot-diff.sh
+!/normalize-bom.py
+!/render-diff.py
+!/run.sh
+!/vector-diff.py

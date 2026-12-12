@@ -1,0 +1,63 @@
+name: KiCad visual diff
+description: Compare two KiCad revisions and upload a standalone HTML viewer, vector plots, PDFs and a BOM diff.
+
+inputs:
+  board:
+    description: Repository-relative path shared by the PCB and root schematic, without the file extension.
+    required: true
+  base:
+    description: Git revision to compare with the checked-out HEAD. Defaults to the pull request base SHA.
+    required: false
+  bom-config:
+    description: Optional repository-relative KiBot config with a bom target. Defaults to KiCad's built-in BOM exporter.
+    required: false
+  bom-file:
+    description: CSV path relative to KiBot's output directory. Required with bom-config.
+    required: false
+
+outputs:
+  preview-url:
+    description: URL of the standalone HTML viewer.
+    value: ${{ steps.preview.outputs.artifact-url }}
+  diff-url:
+    description: URL of the ZIP containing the plots and BOM files.
+    value: ${{ steps.upload.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare the target revision with the proposed merge
+      id: generate
+      shell: bash
+      env:
+        BOARD: ${{ inputs.board }}
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        BOM_CONFIG: ${{ inputs.bom-config }}
+        BOM_FILE: ${{ inputs.bom-file }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" "$BOARD" "$BASE"
+
+    - name: Upload the browser preview
+      id: preview
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{ steps.generate.outputs.directory }}/pcb-diff.html
+        archive: false
+        if-no-files-found: error
+
+    - name: Upload all diff files
+      id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: kibot-diffs
+        path: ${{ steps.generate.outputs.directory }}/diff/
+        if-no-files-found: error
+
+    - name: Link to the visual diff
+      shell: bash
+      env:
+        PREVIEW_URL: ${{ steps.preview.outputs.artifact-url }}
+        DIFF_URL: ${{ steps.upload.outputs.artifact-url }}
+      run: |
+        echo "[View PCB and schematic diff]($PREVIEW_URL)" >> "$GITHUB_STEP_SUMMARY"
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "[Download all diff files (ZIP)]($DIFF_URL)" >> "$GITHUB_STEP_SUMMARY"

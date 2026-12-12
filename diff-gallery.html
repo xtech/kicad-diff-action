@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCB and schematic diff</title>
+<style>
+* { box-sizing: border-box; }
+:root { color-scheme: light; font-family: Inter, system-ui, sans-serif; color: #172e2b; background: #edf2ef; }
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+h1, h2 { margin: 0; }
+.masthead, article header, aside h2, .zoom { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.masthead { padding: .9rem clamp(1rem, 3vw, 2.5rem); background: #173a35; color: #fff; }
+h1 { font-size: 1.3rem; font-weight: 650; letter-spacing: -.025em; }
+.legend { display: flex; gap: 1rem; font-size: .78rem; }
+.legend span { display: inline-flex; align-items: center; gap: .38rem; }
+.legend span::before { content: ''; width: .62rem; height: .62rem; border-radius: 2px; background: #71ea86; }
+.legend .removed::before { background: #ff8283; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem;
+           padding: .6rem clamp(1rem, 3vw, 2.5rem); background: white; border-bottom: 1px solid #cfdad5; }
+.modes { position: relative; display: inline-flex; gap: .2rem; background: #eef2f0; border-radius: .55rem; padding: .2rem; }
+input[type=radio] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+label, button { cursor: pointer; }
+.modes label { padding: .48rem .85rem; border-radius: .4rem; font-size: .86rem; font-weight: 600; }
+.modes input:checked + label { background: #21564b; color: #fff; }
+.modes input:focus-visible + label, .item:has(:focus-visible), button:focus-visible, .drawing:focus-visible { outline: 3px solid #397fe0; outline-offset: -3px; }
+main { display: grid; flex: 1; min-height: 0; grid-template-columns: clamp(15rem, 24vw, 20rem) minmax(0, 1fr); }
+aside { min-width: 0; min-height: 0; background: #fff; border-right: 1px solid #cfdad5; }
+aside section:not([hidden]) { display: flex; height: 100%; flex-direction: column; }
+aside h2 { padding: 1rem; font-size: .95rem; }
+small, output { font: .78rem ui-monospace, monospace; color: #586d67; }
+.items { overflow: auto; padding: 0 .55rem .65rem; scrollbar-width: thin; }
+.item { position: relative; display: grid; grid-template-columns: 2.8rem minmax(0, 1fr) auto; gap: .6rem; align-items: center;
+        padding: .45rem .55rem; min-height: 3.35rem; border: 1px solid transparent; border-radius: .45rem; font-size: .85rem; overflow-wrap: anywhere; }
+.item:hover, button:hover { background: #f3f6f4; }
+.viewed:not(:empty) { display: block; margin-top: .15rem; font-size: .72rem; }
+.viewed.complete { color: #176444; font-weight: 700; }
+.item:has(:checked) { background: #e2f1e9; border-color: #9abfae; box-shadow: inset 3px 0 #27775b; }
+.thumb { width: 2.8rem; height: 2.15rem; object-fit: contain; padding: 2px; background: #fff; border: 1px solid #ced8d2; border-radius: .22rem; }
+article { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+article header { flex-wrap: wrap; padding: .6rem clamp(.8rem, 2vw, 1.6rem); border-bottom: 1px solid #cfdad5; background: #f8faf8; }
+article h2 { flex: 1; font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.review, #steps:not([hidden]) { display: flex; align-items: center; gap: .3rem; }
+.review { border-right: 1px solid #cfdad5; padding-right: .75rem; }
+#highlight[aria-pressed=true] { color: white; background: #21564b; border-color: #21564b; }
+#position { min-width: 4.5em; text-align: center; }
+.zoom { gap: .3rem; }
+.zoom output { min-width: 4.2em; text-align: center; }
+button { font: 600 .9rem system-ui; padding: .25rem .55rem; min-width: 2rem; color: inherit; background: #fff; border: 1px solid #bacac2; border-radius: .35rem; }
+button:disabled { opacity: .5; cursor: default; }
+#viewer { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: white; }
+#viewer.split { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); column-gap: 1px; background: #cfdad5; }
+#viewer:not(.split) .split-only, .split .overlay { display: none; }
+.caption { text-align: center; padding: .35rem; font-size: .8rem; font-weight: 600; border-bottom: 1px solid #cfdad5; }
+#before { color: #962c30; background: #fff2f1; }
+#after { color: #1c6339; background: #ebf8ef; }
+.drawing { display: block; width: 100%; height: 100%; min-height: 0; background: white; touch-action: none; user-select: none; cursor: grab; }
+.drawing.dragging { cursor: grabbing; }
+#viewer:not(.ready) .drawing > :is(g, use) { visibility: hidden; }
+/* The overlay uses the same screen and darken blends as the standalone SVG. */
+.overlay > g { isolation: isolate; mix-blend-mode: darken; }
+.overlay .tint { mix-blend-mode: screen; }
+.drawing .removed { clip-path: url(#removed); }
+.drawing .added { clip-path: url(#added); }
+/* Lighten only the red (before) or green (after) channel with the opposite plot.
+   Identical ink stays neutral, including antialiased edges. */
+.changes { isolation: isolate; mix-blend-mode: lighten; }
+.changes .tint { mix-blend-mode: multiply; }
+.marker { color: #bd2436; pointer-events: none; }
+.marker > rect { fill: none; stroke: currentColor; stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+.marker.visited { color: #697975; }
+.marker.active > rect { stroke-width: 3; stroke-dasharray: none; }
+.marker > g { transform: scale(var(--unit)); }
+.marker text { fill: white; font: bold 12px system-ui; text-anchor: middle; }
+#status { position: absolute; top: 50%; width: 100%; margin: 0; text-align: center; background: white; pointer-events: none; }
+@media (max-width: 980px) {
+  .review { order: 1; width: 100%; border: 0; padding: 0; }
+  article header { gap: .5rem; }
+}
+@media (max-width: 680px) {
+  .masthead, .toolbar { padding: .65rem .75rem; }
+  h1 { font-size: 1.05rem; } .legend { gap: .5rem; font-size: .72rem; }
+  .modes label { padding: .45rem .5rem; font-size: .8rem; }
+  .modes { max-width: 100%; text-align: center; align-items: center; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  aside { border: 0; border-bottom: 1px solid #cfdad5; }
+  aside h2 { display: none; } .items { display: flex; padding: .4rem; gap: .25rem; }
+  .item { flex: 0 0 12rem; min-height: 2.7rem; }
+}
+</style>
+</head>
+<body>
+<header class="masthead"><h1>PCB and schematic diff</h1>
+<div class="legend" aria-label="Change colors"><span>Added</span><span class="removed">Removed</span></div></header>
+<header class="toolbar">
+<!-- GALLERIES -->
+<article>
+  <header><h2 id="page-title"></h2>
+  <div class="review" role="group" aria-label="Review changes">
+    <button id="highlight" aria-pressed="false" disabled>Show changes</button>
+    <div id="steps" hidden>
+      <button id="previous" aria-label="Previous change" aria-keyshortcuts="[" title="Previous change [">‹</button>
+      <output id="position" aria-label="Change number"></output>
+      <button id="next" aria-label="Next change" aria-keyshortcuts="]" title="Next change ]">›</button>
+    </div>
+  </div>
+  <div class="zoom" role="group" aria-label="Zoom controls">
+    <button id="out" aria-label="Zoom out">−</button><output id="scale" aria-label="Zoom level">100%</output>
+    <button id="in" aria-label="Zoom in">+</button><button id="fit" title="Fit drawing (0)">Fit</button>
+  </div></header>
+  <div id="viewer">
+    <div id="before" class="caption split-only">Before</div>
+    <div id="after" class="caption split-only">After</div>
+    <svg class="drawing" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="img"
+         aria-labelledby="page-title" aria-describedby="navigation">
+      <desc id="navigation">Drag to pan. Scroll or pinch to zoom. Use arrow keys to pan, plus and minus to zoom, or zero to fit.
+        When changes are highlighted, use the bracket keys to visit the previous or next change.</desc>
+      <defs>
+        <clipPath id="removed"><path/></clipPath>
+        <clipPath id="added"><path/></clipPath>
+        <g id="markers"></g>
+        <rect id="paper" shape-rendering="crispEdges"/>
+        <g id="old"><use href="#paper" fill="white"/><image id="base" preserveAspectRatio="none"/></g>
+        <g id="new"><use href="#paper" fill="white"/><image id="proposed" preserveAspectRatio="none"/></g>
+      </defs>
+      <g class="overlay">
+        <g><use href="#old"/><use href="#paper" class="tint removed" fill="red"/></g>
+        <g><use href="#new"/><use href="#paper" class="tint added" fill="lime"/></g>
+      </g>
+      <g class="split-only">
+        <use href="#old"/>
+        <g class="changes removed"><use href="#new"/><use href="#paper" class="tint" fill="red"/></g>
+      </g>
+      <use href="#markers"/>
+    </svg>
+    <svg class="drawing split-only" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="img"
+         aria-labelledby="page-title after" aria-describedby="navigation">
+      <use href="#new"/>
+      <g class="changes added"><use href="#old"/><use href="#paper" class="tint" fill="lime"/></g>
+      <use href="#markers"/>
+    </svg>
+    <p id="status" role="status"></p>
+  </div>
+</article></main>
+<!-- PLOTS -->
+<script>
+'use strict';
+const viewer = document.querySelector('#viewer');
+const drawings = viewer.querySelectorAll('.drawing');
+const primary = drawings[0];
+const paper = document.querySelector('#paper');
+const images = [...viewer.querySelectorAll('image')];
+const scale = document.querySelector('#scale');
+const statusText = document.querySelector('#status');
+const buttons = document.querySelectorAll('.zoom button');
+const highlight = document.querySelector('#highlight');
+const steps = document.querySelector('#steps');
+const previous = document.querySelector('#previous');
+const next = document.querySelector('#next');
+const markers = document.querySelector('#markers');
+const reviews = new WeakMap();
+const pointers = new Map();
+const urls = new WeakMap();
+let current, bounds, center, dragPane, zoom = 1;
+
+function plotURL(source) {
+  if (!urls.has(source)) {
+    const load = async () => {
+      const encoded = source.textContent;
+      const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const svg = new Blob([await new Response(stream).arrayBuffer()], {type: 'image/svg+xml'});
+      return URL.createObjectURL(svg);
+    };
+    urls.set(source, load());
+  }
+  return urls.get(source);
+}
+
+async function loadPlots(page) {
+  const sources = images.map(image => document.getElementById(page.plot + '-' + image.id));
+  // Pad both revisions with white, including when a sheet exists on only one side.
+  for (const axis of ['width', 'height']) {
+    paper.setAttribute(axis, Math.max(...sources.map(source => source ? +source.dataset[axis] : 0)));
+  }
+  await Promise.all(images.map(async (image, index) => {
+    const source = sources[index];
+    if (!source) return;
+    const url = await plotURL(source);
+    if (current !== page) return;
+    image.setAttribute('width', source.dataset.width);
+    image.setAttribute('height', source.dataset.height);
+    image.setAttribute('href', url);
+    await image.decode();
+  }));
+}
+
+function fitUnit() {
+  return Math.max(bounds.w / primary.clientWidth, bounds.h / primary.clientHeight);
+}
+function unitsPerPixel() {
+  return fitUnit() / zoom;
+}
+function setZoom(value) {
+  zoom = Math.min(256, Math.max(0.25, value));
+}
+function updateReview() {
+  const show = highlight.getAttribute('aria-pressed') === 'true';
+  highlight.disabled = !viewer.classList.contains('ready');
+  highlight.textContent = show ? 'Hide changes' : 'Show changes';
+  steps.hidden = !show || highlight.disabled;
+  markers.replaceChildren();
+  if (steps.hidden) return;
+  const {boxes, viewed} = current.review;
+  const {index} = current;
+  previous.disabled = index <= 0;
+  next.disabled = index === boxes.length - 1;
+  document.querySelector('#position').textContent = index < 0 ? 'All ' + boxes.length : (index+1) + ' / ' + boxes.length;
+  const progress = current.item.querySelector('.viewed');
+  progress.textContent = viewed + '/' + boxes.length + ' viewed';
+  progress.classList.toggle('complete', viewed === boxes.length);
+  markers.innerHTML = boxes.map(([x,y,w,h], i) => {
+    const state = i === index ? 'active' : i < viewed ? 'visited' : '';
+    const width = 10 + 8 * String(i+1).length;
+    return `<g class="marker ${state}" transform="translate(${x-2} ${y-2})">
+      <rect width="${w+4}" height="${h+4}"/>
+      <g><rect y="-18" width="${width}" height="18" rx="3" fill="currentColor"/>
+        <text x="${width/2}" y="-5">${i+1}</text></g></g>`;
+  }).join('');
+}
+function stepChange(direction) {
+  if (steps.hidden) return;
+  const review = current.review;
+  // From the overview, resume at the first unvisited change or replay a completed page.
+  const index = current.index < 0 && direction > 0 ? review.viewed % review.boxes.length : current.index + direction;
+  if (!review.boxes[index]) return;
+  current.index = index;
+  // Sequential navigation means every stop up to the furthest one has been visited.
+  review.viewed = Math.max(review.viewed, index+1);
+  const [x,y,w,h] = review.boxes[index];
+  center = {x:x+w/2, y:y+h/2};
+  // Leave context around very small edits, such as a single changed digit.
+  const unit = Math.max(Math.max(24, w+4) / primary.clientWidth, Math.max(24, h+4) / primary.clientHeight);
+  setZoom(Math.max(1, .6 * fitUnit() / unit));
+  updateReview();
+  redraw();
+}
+function redraw() {
+  if (!bounds || !primary.clientWidth || !primary.clientHeight) return;
+  const unit = unitsPerPixel();
+  const w = primary.clientWidth * unit, h = primary.clientHeight * unit;
+  const box = [center.x-w/2, center.y-h/2, w, h].join(' ');
+  drawings.forEach(drawing => drawing.setAttribute('viewBox', box));
+  // Keep the numbers legible at every zoom in both panes.
+  markers.style.setProperty('--unit', unit);
+  scale.textContent = Math.round(zoom * 100) + '%';
+}
+function fit() {
+  if (!bounds) return;
+  if (current.index >= 0) {
+    current.index = -1;
+    updateReview();
+  }
+  zoom = 1;
+  center = {x: bounds.x + bounds.w/2, y: bounds.y + bounds.h/2};
+  redraw();
+}
+function navigate(drawing, from, to, factor = 1) {
+  if (!bounds) return;
+  const oldUnit = unitsPerPixel();
+  setZoom(zoom * factor);
+  const unit = unitsPerPixel(), rect = drawing.getBoundingClientRect();
+  const midX = rect.left + rect.width/2, midY = rect.top + rect.height/2;
+  center.x += (from.x-midX)*oldUnit - (to.x-midX)*unit;
+  center.y += (from.y-midY)*oldUnit - (to.y-midY)*unit;
+  redraw();
+}
+function zoomCenter(factor) {
+  setZoom(zoom * factor);
+  redraw();
+}
+function selectLayout() {
+  const unit = bounds && zoom !== 1 ? unitsPerPixel() : null;
+  const split = document.querySelector('#layout-split').checked;
+  viewer.classList.toggle('split', split);
+  primary.setAttribute('aria-labelledby', split ? 'page-title before' : 'page-title');
+  if (unit) setZoom(fitUnit() / unit);
+  redraw();
+}
+async function selectPage() {
+  const mode = document.querySelector('[name=mode]:checked').value;
+  document.querySelectorAll('aside section').forEach(s => { s.hidden = s.id !== mode; });
+  const selected = document.querySelector('#' + mode + ' input:checked');
+  const boardUnit = bounds && zoom !== 1 && current.mode !== 'sch' && mode !== 'sch'
+    ? unitsPerPixel() : null;
+  // A rapid switch back to the same sheet must not revive its previous load.
+  const page = {mode, plot: selected?.dataset.plot, index: -1};
+  current = page;
+  pointers.clear();
+  drawings.forEach(drawing => drawing.classList.remove('dragging'));
+  viewer.classList.remove('ready');
+  updateReview();
+  images.forEach(image => image.removeAttribute('href'));
+  buttons.forEach(b => { b.disabled = !selected; });
+  if (!selected) {
+    bounds = null;
+    document.querySelector('#page-title').textContent = document.querySelector('label[for=mode-' + mode + ']').textContent;
+    scale.textContent = '—';
+    statusText.textContent = 'No changes';
+    return;
+  }
+  const item = selected.closest('.item');
+  if (!reviews.has(selected)) {
+    reviews.set(selected, {boxes: JSON.parse(selected.dataset.boxes), viewed: 0});
+  }
+  page.item = item;
+  page.review = reviews.get(selected);
+  document.querySelector('#removed path').setAttribute('d', selected.dataset.removed);
+  document.querySelector('#added path').setAttribute('d', selected.dataset.added);
+  const [x,y,w,h] = selected.dataset.box.split(' ').map(Number);
+  bounds = {x,y,w,h};
+  document.querySelector('#page-title').textContent = item.querySelector('span').textContent;
+  // Preserve the inspected board location across PCB layers and fill modes.
+  if (boardUnit) {
+    setZoom(fitUnit() / boardUnit);
+    redraw();
+  } else fit();
+  statusText.textContent = 'Loading vector plot…';
+  try {
+    await loadPlots(page);
+    if (current !== page) return;
+    viewer.classList.add('ready');
+    statusText.textContent = '';
+    updateReview();
+    redraw();
+  } catch {
+    if (current === page) statusText.textContent = 'Unable to open the embedded vector plot.';
+  }
+}
+document.addEventListener('change', event => {
+  if (event.target.name === 'layout') selectLayout();
+  else if (event.target.type === 'radio') selectPage();
+});
+document.querySelector('#in').onclick = () => zoomCenter(1.5);
+document.querySelector('#out').onclick = () => zoomCenter(1/1.5);
+document.querySelector('#fit').onclick = fit;
+highlight.onclick = () => {
+  const show = steps.hidden;
+  highlight.setAttribute('aria-pressed', show);
+  updateReview();
+  if (show) fit();
+};
+previous.onclick = () => stepChange(-1);
+next.onclick = () => stepChange(1);
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.altKey || event.metaKey || steps.hidden) return;
+  if (event.key === '[') stepChange(-1);
+  if (event.key === ']') stepChange(1);
+});
+viewer.addEventListener('wheel', event => {
+  const drawing = event.target.closest('.drawing');
+  if (!drawing) return;
+  event.preventDefault();
+  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? drawing.clientHeight : 1);
+  const point = {x:event.clientX, y:event.clientY};
+  navigate(drawing, point, point, Math.exp(-Math.max(-500, Math.min(500, delta)) * 0.002));
+}, {passive:false});
+
+function gesture() {
+  const [a,b] = pointers.values();
+  return b ? {x:(a.x+b.x)/2, y:(a.y+b.y)/2, distance:Math.hypot(a.x-b.x,a.y-b.y)} : a;
+}
+viewer.addEventListener('pointerdown', event => {
+  const drawing = event.target.closest('.drawing');
+  if (!drawing || event.button !== 0 || !bounds || pointers.size >= 2 || (pointers.size && drawing !== dragPane)) return;
+  dragPane = drawing;
+  drawing.focus({preventScroll:true});
+  drawing.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  drawing.classList.add('dragging');
+});
+viewer.addEventListener('pointermove', event => {
+  if (!pointers.has(event.pointerId)) return;
+  const before = gesture();
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  const after = gesture();
+  navigate(dragPane, before, after, before.distance && after.distance ? after.distance / before.distance : 1);
+});
+viewer.addEventListener('lostpointercapture', event => {
+  pointers.delete(event.pointerId);
+  if (!pointers.size) dragPane?.classList.remove('dragging');
+});
+viewer.addEventListener('keydown', event => {
+  if (!bounds) return;
+  const step = 60 * unitsPerPixel();
+  switch (event.key) {
+    case '+': case '=': zoomCenter(1.5); break;
+    case '-': zoomCenter(1/1.5); break;
+    case '0': case 'Home': fit(); break;
+    case 'ArrowLeft': center.x -= step; break;
+    case 'ArrowRight': center.x += step; break;
+    case 'ArrowUp': center.y -= step; break;
+    case 'ArrowDown': center.y += step; break;
+    default: return;
+  }
+  event.preventDefault();
+  redraw();
+});
+new ResizeObserver(redraw).observe(primary);
+selectLayout();
+selectPage();
+</script>
+</body></html>

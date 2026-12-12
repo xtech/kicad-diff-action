@@ -1,0 +1,97 @@
+# KiCad Diff Action
+
+Review PCB and schematic changes in a standalone HTML viewer. Switch between
+overlay and side-by-side views, toggle copper fills, and step through highlighted
+changes. The viewer works offline once downloaded.
+
+## Generate a diff
+
+Use a Linux runner with Git and Docker. Set the repository variable
+`KICAD_BOARD` to the repository-relative path shared by the PCB and root
+schematic, without `.kicad_pcb` or `.kicad_sch`. You can also set `board`
+directly in the workflow. Both files must exist at that path in both revisions.
+
+```yaml
+name: KiCad diff
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: xtech/kicad-diff-action@main
+        with:
+          board: ${{ vars.KICAD_BOARD }}
+```
+
+The action compares the PR base against the checked-out merge commit. For
+other events, set `base` to a fetched Git revision and adjust `fetch-depth`.
+Use `@main` to follow updates or pin both actions to a reviewed commit SHA.
+
+The job summary links to two artifacts in the repository running the workflow.
+Run the action once per workflow run because the artifact names are fixed.
+
+| Output | Artifact | Contents |
+| --- | --- | --- |
+| `preview-url` | `pcb-diff.html` | Interactive viewer with embedded plots |
+| `diff-url` | `kibot-diffs` | ZIP with PDFs, SVGs, thumbnails, BOMs and their text diff |
+
+Artifacts contain design data. Choose the visibility of the consuming repository
+and access to its workflow runs accordingly. Rendering uses temporary Git snapshots
+and runs in a KiCad 10 container with networking disabled.
+
+## Bill of materials
+
+By default, KiCad exports designators, values, footprints and DNP status.
+To compare production BOMs, set both optional inputs under `with`.
+
+- `bom-config` gives the path to a KiBot configuration relative to the repository root.
+- `bom-file` gives the CSV path relative to KiBot's output directory. The CSV must
+  have a `Designator` column with comma-separated references.
+
+Both revisions use the proposed revision's `bom` target with the
+`drc` and `set_text_variables` preflights skipped.
+
+## Optional pull request comment
+
+Put this separate workflow on the default branch. Match `workflows` to the
+generating workflow's name. Only this job needs permission to write comments.
+It reads the completed run's artifact as data and updates one comment per PR
+with the artifact links and a BOM summary. It also links `kibot-outputs` if present.
+
+```yaml
+name: Post KiCad diff
+on:
+  workflow_run:
+    workflows: [KiCad diff]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: xtech/kicad-diff-action/comment@main
+```
+
+## Develop the viewer
+
+Keep the action and board in separate checkouts. From the board checkout, run
+`bash /path/to/kicad-diff-action/run.sh "$KICAD_BOARD" HEAD^` with
+`KICAD_BOARD` set in your shell. Set `BOM_CONFIG` and `BOM_FILE` for a custom BOM.
+The script compares committed snapshots and prints the temporary preview path.
+
+Edit `diff-gallery.html` in the action checkout. To refresh the HTML without
+running KiCad again, change to the preview directory containing `diff/` and run
+`python3 /path/to/kicad-diff-action/render-diff.py > pcb-diff.html`.
+Keep all design inputs and generated outputs outside this repository.
