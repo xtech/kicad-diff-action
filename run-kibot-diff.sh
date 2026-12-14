@@ -94,7 +94,7 @@ fi
 
 # Fetch the pinned action without exposing either repository's Git metadata to Docker.
 action_repo=${KICAD_DIFF_ACTION_REPO:-https://github.com/xtech/kicad-diff-action.git}
-action_sha=5dd6f02dacebcc16a2ae77be12b168d2cec3cba8
+action_sha=62310712a572290df81abdd07f26610b3828c073
 git init --quiet --bare "$work/action.git"
 git --git-dir="$work/action.git" fetch --quiet --depth 1 "$action_repo" "$action_sha"
 git --git-dir="$work/action.git" archive "$action_sha" | tar -x -C "$work/action"
