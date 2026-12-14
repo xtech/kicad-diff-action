@@ -2,7 +2,10 @@
 
 Review PCB and schematic changes in a standalone HTML viewer. Switch between
 overlay and side-by-side views, toggle copper fills, and step through highlighted
-changes. The viewer works offline once downloaded.
+changes. Open **2D renders** to pan and zoom the proposed board's **Top** and
+**Bottom** sides in full color, even when no layers changed. PcbDraw uses the
+outline on `Edge.Cuts` to shape these views. The viewer works offline once
+downloaded.
 
 ## Generate a diff
 
@@ -40,7 +43,7 @@ Run the action once per workflow run because the artifact names are fixed.
 | Output | Artifact | Contents |
 | --- | --- | --- |
 | `preview-url` | `pcb-diff.html` | Interactive viewer with embedded plots |
-| `diff-url` | `kibot-diffs` | ZIP with PDFs, SVGs, thumbnails, BOMs and their text diff |
+| `diff-url` | `kibot-diffs` | ZIP with PDFs, SVGs (including `renders/top.svg` and `renders/bottom.svg`), thumbnails, BOMs and their text diff |
 
 Artifacts contain design data. Choose the visibility of the consuming repository
 and access to its workflow runs accordingly. Rendering uses temporary Git snapshots

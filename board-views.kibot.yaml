@@ -1,0 +1,13 @@
+kibot:
+  version: 1
+
+outputs:
+  - name: top
+    type: pcbdraw
+    options:
+      output: top.svg
+  - name: bottom
+    type: pcbdraw
+    options:
+      output: bottom.svg
+      bottom: true

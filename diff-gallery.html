@@ -51,6 +51,7 @@ button:disabled { opacity: .5; cursor: default; }
 #viewer { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: white; }
 #viewer.split { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); column-gap: 1px; background: #cfdad5; }
 #viewer:not(.split) .split-only, .split .overlay { display: none; }
+.rendering :is(.legend, #layout, .review, .overlay), body:not(.rendering) .render-only { display: none; }
 .caption { text-align: center; padding: .35rem; font-size: .8rem; font-weight: 600; border-bottom: 1px solid #cfdad5; }
 #before { color: #962c30; background: #fff2f1; }
 #after { color: #1c6339; background: #ebf8ef; }
@@ -86,6 +87,7 @@ button:disabled { opacity: .5; cursor: default; }
   aside { border: 0; border-bottom: 1px solid #cfdad5; }
   aside h2 { display: none; } .items { display: flex; padding: .4rem; gap: .25rem; }
   .item { flex: 0 0 12rem; min-height: 2.7rem; }
+  #renders .item { flex: 1; min-width: 0; gap: .35rem; }
 }
 </style>
 </head>
@@ -127,6 +129,7 @@ button:disabled { opacity: .5; cursor: default; }
         <g><use href="#old"/><use href="#paper" class="tint removed" fill="red"/></g>
         <g><use href="#new"/><use href="#paper" class="tint added" fill="lime"/></g>
       </g>
+      <use class="render-only" href="#proposed"/>
       <g class="split-only">
         <use href="#old"/>
         <g class="changes removed"><use href="#new"/><use href="#paper" class="tint" fill="red"/></g>
@@ -206,7 +209,7 @@ function setZoom(value) {
 }
 function updateReview() {
   const show = highlight.getAttribute('aria-pressed') === 'true';
-  highlight.disabled = !viewer.classList.contains('ready');
+  highlight.disabled = !current.review || !viewer.classList.contains('ready');
   highlight.textContent = show ? 'Hide changes' : 'Show changes';
   steps.hidden = !show || highlight.disabled;
   markers.replaceChildren();
@@ -280,18 +283,17 @@ function zoomCenter(factor) {
   redraw();
 }
 function selectLayout() {
-  const unit = bounds && zoom !== 1 ? unitsPerPixel() : null;
-  const split = document.querySelector('#layout-split').checked;
+  const rendering = current.mode === 'renders';
+  document.body.classList.toggle('rendering', rendering);
+  const split = !rendering && document.querySelector('#layout-split').checked;
   viewer.classList.toggle('split', split);
   primary.setAttribute('aria-labelledby', split ? 'page-title before' : 'page-title');
-  if (unit) setZoom(fitUnit() / unit);
-  redraw();
 }
 async function selectPage() {
   const mode = document.querySelector('[name=mode]:checked').value;
   document.querySelectorAll('aside section').forEach(s => { s.hidden = s.id !== mode; });
   const selected = document.querySelector('#' + mode + ' input:checked');
-  const boardUnit = bounds && zoom !== 1 && current.mode !== 'sch' && mode !== 'sch'
+  const boardUnit = bounds && zoom !== 1 && current.mode.startsWith('pcb') && mode.startsWith('pcb')
     ? unitsPerPixel() : null;
   // A rapid switch back to the same sheet must not revive its previous load.
   const page = {mode, plot: selected?.dataset.plot, index: -1};
@@ -299,6 +301,7 @@ async function selectPage() {
   pointers.clear();
   drawings.forEach(drawing => drawing.classList.remove('dragging'));
   viewer.classList.remove('ready');
+  selectLayout();
   updateReview();
   images.forEach(image => image.removeAttribute('href'));
   buttons.forEach(b => { b.disabled = !selected; });
@@ -310,16 +313,19 @@ async function selectPage() {
     return;
   }
   const item = selected.closest('.item');
-  if (!reviews.has(selected)) {
-    reviews.set(selected, {boxes: JSON.parse(selected.dataset.boxes), viewed: 0});
+  if (mode !== 'renders') {
+    if (!reviews.has(selected)) {
+      reviews.set(selected, {boxes: JSON.parse(selected.dataset.boxes), viewed: 0});
+    }
+    page.item = item;
+    page.review = reviews.get(selected);
+    document.querySelector('#removed path').setAttribute('d', selected.dataset.removed);
+    document.querySelector('#added path').setAttribute('d', selected.dataset.added);
   }
-  page.item = item;
-  page.review = reviews.get(selected);
-  document.querySelector('#removed path').setAttribute('d', selected.dataset.removed);
-  document.querySelector('#added path').setAttribute('d', selected.dataset.added);
   const [x,y,w,h] = selected.dataset.box.split(' ').map(Number);
   bounds = {x,y,w,h};
-  document.querySelector('#page-title').textContent = item.querySelector('span').textContent;
+  const title = item.querySelector('span').textContent;
+  document.querySelector('#page-title').textContent = mode === 'renders' ? 'Proposed PCB · ' + title : title;
   // Preserve the inspected board location across PCB layers and fill modes.
   if (boardUnit) {
     setZoom(fitUnit() / boardUnit);
@@ -338,8 +344,12 @@ async function selectPage() {
   }
 }
 document.addEventListener('change', event => {
-  if (event.target.name === 'layout') selectLayout();
-  else if (event.target.type === 'radio') selectPage();
+  if (event.target.name === 'layout') {
+    const unit = bounds && zoom !== 1 ? unitsPerPixel() : null;
+    selectLayout();
+    if (unit) setZoom(fitUnit() / unit);
+    redraw();
+  } else if (event.target.type === 'radio') selectPage();
 });
 document.querySelector('#in').onclick = () => zoomCenter(1.5);
 document.querySelector('#out').onclick = () => zoomCenter(1/1.5);
@@ -407,7 +417,6 @@ viewer.addEventListener('keydown', event => {
   redraw();
 });
 new ResizeObserver(redraw).observe(primary);
-selectLayout();
 selectPage();
 </script>
 </body></html>

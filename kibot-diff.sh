@@ -23,6 +23,14 @@ for section in sch pcb pcb_no_fills; do
     python3 "$scripts/vector-diff.py" "$tmp/$section" "diff/$section" "$BOARD_NAME"
 done
 
+# Render the proposed board even when KiDiff found no changed layers.
+kibot -c "$scripts/board-views.kibot.yaml" -d diff/renders \
+    -b "/work/proposed/$board.kicad_pcb" -e "/work/proposed/$board.kicad_sch"
+for side in top bottom; do
+    rsvg-convert --keep-aspect-ratio --width 128 --height 128 \
+        -o "diff/renders/$side.png" "diff/renders/$side.svg"
+done
+
 for revision in base proposed; do
     project="/work/$revision/$board"
     if [[ -n ${BOM_CONFIG:-} ]]; then

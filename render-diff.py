@@ -1,4 +1,4 @@
-"""Embed the vector comparisons and gallery controls in a single Actions artifact."""
+"""Embed the vector comparisons, board renders and gallery controls in a single Actions artifact."""
 
 import base64
 import gzip
@@ -11,7 +11,7 @@ XLINK = "{http://www.w3.org/1999/xlink}"
 
 
 def radio_group(name, label, options):
-    print(f'<div class="modes" role="radiogroup" aria-label="{label}">')
+    print(f'<div class="modes" id="{name}" role="radiogroup" aria-label="{label}">')
     for index, (key, title) in enumerate(options):
         checked = " checked" if index == 0 else ""
         print(f'<input type="radio" name="{name}" id="{name}-{key}" value="{key}"{checked}>'
@@ -19,39 +19,63 @@ def radio_group(name, label, options):
     print('</div>')
 
 
+def add_plot(plots, name, width, height, data):
+    plots[name] = (width, height, gzip.compress(data, compresslevel=5, mtime=0))
+
+
+def board_render(path, plot_id, plots):
+    data = path.read_bytes()
+    # The embedded SVG handles its own origin, which can be negative for the bottom side.
+    _, _, width, height = map(float, ElementTree.fromstring(data).attrib["viewBox"].split())
+    add_plot(plots, f"{plot_id}-proposed", width, height, data)
+    pad = max(width, height) * 0.025
+    box = f"{-pad:g} {-pad:g} {width+2*pad:g} {height+2*pad:g}"
+    return path.stem.title(), box, ""
+
+
+def comparison(path, plot_id, plots):
+    root = ElementTree.parse(path).getroot()
+    label = escape(root.findtext(SVG + "title"))
+    box = escape(root.attrib["viewBox"])
+    boxes = escape(root.attrib["data-boxes"])
+    clips = {clip.attrib["id"]: escape(clip.find(SVG + "path").attrib["d"])
+             for clip in root.iter(SVG + "clipPath")}
+    # Embed each source once. The viewer waits for both images before showing either layout.
+    for image in root.iter(SVG + "image"):
+        name = f'{plot_id}-{escape(image.attrib["id"])}'
+        data = base64.b64decode(image.attrib[XLINK + "href"].split(",", 1)[1])
+        add_plot(plots, name, int(image.attrib["width"]), int(image.attrib["height"]), data)
+    return label, box, f' data-boxes="{boxes}" data-removed="{clips["removed"]}" data-added="{clips["added"]}"'
+
+
 def render_sections():
     plots = {}
     sections = [("pcb", "PCB with fills", "Layers"), ("pcb_no_fills", "PCB without fills", "Layers"),
                 ("sch", "Schematic", "Sheets")]
-    radio_group("mode", "Diff view", [(key, title) for key, title, _ in sections])
+    if Path("diff/renders").is_dir():
+        sections.append(("renders", "2D renders", "Board sides"))
+    radio_group("mode", "View", [(key, title) for key, title, _ in sections])
     radio_group("layout", "Comparison layout", [("overlay", "Overlay"), ("split", "Side by side")])
     print('</header><main><aside>')
     for key, title, noun in sections:
         directory = Path("diff") / key
         if not directory.is_dir():
             raise SystemExit(f"Missing diff output: {directory}")
-        pages = sorted(directory.glob("page-*.svg"))
+        if key == "renders":
+            pages = [directory / "top.svg", directory / "bottom.svg"]
+            read_page = board_render
+        else:
+            pages = sorted(directory.glob("page-*.svg"))
+            read_page = comparison
         hidden = "" if key == "pcb" else " hidden"
         print(f'<section id="{key}"{hidden}><h2>{noun}<small>{len(pages)}</small></h2>'
               f'<div class="items" role="radiogroup" aria-label="{title}">')
         for number, path in enumerate(pages, 1):
-            root = ElementTree.parse(path).getroot()
-            label = escape(root.findtext(SVG + "title"))
-            box = escape(root.attrib["viewBox"])
-            boxes = escape(root.attrib["data-boxes"])
-            clips = {clip.attrib["id"]: escape(clip.find(SVG + "path").attrib["d"])
-                     for clip in root.iter(SVG + "clipPath")}
             plot_id = f"{key}-{path.stem}"
-            # Embed each source once. The viewer waits for both images before showing either layout.
-            for image in root.iter(SVG + "image"):
-                name = f'{plot_id}-{escape(image.attrib["id"])}'
-                data = base64.b64decode(image.attrib[XLINK + "href"].split(",", 1)[1])
-                size = int(image.attrib["width"]), int(image.attrib["height"])
-                plots[name] = (*size, gzip.compress(data, compresslevel=5, mtime=0))
+            label, box, changes = read_page(path, plot_id, plots)
             thumbnail = base64.b64encode(path.with_suffix(".png").read_bytes()).decode("ascii")
             checked = " checked" if number == 1 else ""
-            print(f'<label class="item"><input type="radio" name="page-{key}" data-box="{box}" data-plot="{plot_id}" '
-                  f'data-boxes="{boxes}" data-removed="{clips["removed"]}" data-added="{clips["added"]}"{checked}>'
+            print(f'<label class="item"><input type="radio" name="page-{key}" data-box="{box}" data-plot="{plot_id}"{changes}{checked}>'
                   f'<img class="thumb" src="data:image/png;base64,{thumbnail}" alt="">'
                   f'<div><span>{label}</span><small class="viewed"></small></div>'
                   f'<small>{number:02}</small></label>')
