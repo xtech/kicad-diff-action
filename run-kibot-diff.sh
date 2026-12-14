@@ -9,7 +9,8 @@ Compare the working tree with main, falling back to origin/HEAD and then HEAD.
 Requires Bash, Git, tar, rsync and Docker.
 Set KICAD_BOARD to a repository-relative path without its extension to select a board.
 Set BOM_CONFIG and BOM_FILE together for a custom KiBot BOM.
-Set KICAD_DIFF_ACTION_REPO to a local clone to skip fetching from GitHub.
+Each run fetches the latest action from main on GitHub.
+Set KICAD_DIFF_ACTION_REPO to a local clone to use its main branch offline.
 Open local-diff/pcb-diff.html after rendering.
 EOF
     exit 0
@@ -92,13 +93,13 @@ if [[ -n ${BOM_CONFIG:-} && ! -f $proposed/$BOM_CONFIG ]]; then
     exit 1
 fi
 
-# Fetch the pinned action without exposing either repository's Git metadata to Docker.
+# Fetch the latest action from main without exposing either repository's Git metadata to Docker.
 action_repo=${KICAD_DIFF_ACTION_REPO:-https://github.com/xtech/kicad-diff-action.git}
-action_sha=62310712a572290df81abdd07f26610b3828c073
 git init --quiet --bare "$work/action.git"
-git --git-dir="$work/action.git" fetch --quiet --depth 1 "$action_repo" "$action_sha"
-git --git-dir="$work/action.git" archive "$action_sha" | tar -x -C "$work/action"
+git --git-dir="$work/action.git" fetch --quiet --depth 1 --no-tags "$action_repo" refs/heads/main
+git --git-dir="$work/action.git" archive FETCH_HEAD | tar -x -C "$work/action"
 
+printf 'Using kicad-diff-action main (%s)\n' "$(git --git-dir="$work/action.git" rev-parse --short FETCH_HEAD)"
 printf 'Comparing %s against %s (%s)\n' "$board" "$base_ref" "${base_sha:0:12}"
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$work/action:/action:ro" -v "$work/project:/work" -v "$work/output:/output" -w /output \

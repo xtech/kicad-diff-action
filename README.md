@@ -1,6 +1,6 @@
 # KiCad Diff Action
 
-Review PCB and schematic changes in a standalone HTML viewer. Switch between
+Review PCB, schematic and BOM changes in a standalone HTML viewer. Switch between
 overlay and side-by-side views, toggle copper fills, and step through highlighted
 changes. Open **2D renders** to pan and zoom the proposed board's **Top** and
 **Bottom** sides in full color, even when no layers changed. PcbDraw uses the
@@ -42,7 +42,7 @@ Run the action once per workflow run because the artifact names are fixed.
 
 | Output | Artifact | Contents |
 | --- | --- | --- |
-| `preview-url` | `pcb-diff.html` | Interactive viewer with embedded plots |
+| `preview-url` | `pcb-diff.html` | Interactive viewer with embedded plots and BOM changes |
 | `diff-url` | `kibot-diffs` | ZIP with PDFs, SVGs (including `renders/top.svg` and `renders/bottom.svg`), thumbnails, BOMs and their text diff |
 
 Artifacts contain design data. Choose the visibility of the consuming repository
@@ -73,11 +73,18 @@ workflow's `bom-config` and `bom-file` values.
 KICAD_BOARD=hardware/controller bash run-kibot-diff.sh origin/main
 ```
 
-Each run fetches a pinned revision of this action from GitHub. For offline use,
-set `KICAD_DIFF_ACTION_REPO` to a local clone containing that revision and
-have the Docker image `ghcr.io/inti-cmnb/kicad10_auto_full:latest` available.
+Each run fetches the latest commit on this action's `main` branch from GitHub
+and prints its short SHA. Copies of the script with an old SHA pin need a
+one-time replacement. For offline use, set `KICAD_DIFF_ACTION_REPO` to a local
+clone. The script uses that clone's `main` branch and requires the Docker image
+`ghcr.io/inti-cmnb/kicad10_auto_full:latest` to be available locally.
 
 ## Bill of materials
+
+Open **BOM diff** to filter by added, changed or removed parts. Each designator
+shows the before and after values for the fields that changed. Search by
+designator, field name or value. The ZIP also includes both normalized CSVs
+and `bom_diff.txt`.
 
 By default, KiCad exports designators, values, footprints and DNP status.
 To compare production BOMs, set both optional inputs under `with`.
